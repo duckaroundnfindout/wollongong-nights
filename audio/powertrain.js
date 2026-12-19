@@ -111,6 +111,14 @@ class Resonance {
 // Per-event weighting follows the firing sequence. The profiles are
 // synthesized approximations of different engine layouts.
 const voices = {
+  s14: {
+    order: [1, .76, .81, .69], pitch: .934, turbo: 1.21, rasp: .91,
+    bank: .24, fire: 1.02, inlet: .95, exhaust: 1.07, flutter: .74,
+  },
+  mx5: {
+    order: [1, .92, .98, .89], pitch: 1.21, turbo: 0, rasp: 1.16,
+    bank: .07, fire: .48, inlet: 1.26, exhaust: .88,
+  },
   jimny: {
     order: [1, .81, .94, .73],
     pitch: 1.16,
