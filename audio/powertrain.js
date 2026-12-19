@@ -8,6 +8,7 @@ function limit(value) {
   return peak <= 0.65 ? value : Math.sign(value) * (0.65 + 0.32 * clip((peak - 0.65) / 0.32));
 }
 
+const unit = (x) => Math.max(0, Math.min(1, x));
 const tau = Math.PI * 2;
 const decay = (rate, seconds) => Math.exp(-1 / (seconds * rate));
 const clip = (x) => x / (1 + Math.abs(x));
@@ -26,6 +27,13 @@ class Exhaust {
         ? Float32Array.from(new Int16Array(induction), (x) => x / 32768)
         : null;
     this.position = 0;
+    // Move between different cycles of the *same* take without pitch
+    // modulation. Jump only whole four-stroke cycles, fade at identical
+    // crank angles, preserve the phase and intake/exhaust relationship.
+    this.offsetA = this.offsetB = this.mix = this.elapsed = 0;
+    this.cycle = (['r34', '911', 'nsx', 'golf'].includes(model) ? 6 : 4) * resolution;
+    this.until = 6;
+    this.seed = 9221;
     this.port = this.idle = 0;
     this.split = ['wrx', 'r34', '911'].includes(model) ? 0.5 : 1;
     this.division = model === 'wrx' ? 0.6 : model === 'r34' ? 0.43 : 0.55;
@@ -47,43 +55,65 @@ class Exhaust {
     const first = i * rowLength,
       second = first + rowLength;
     const low = pcm[first + a] * (1 - t) + pcm[first + b] * t;
+    if (!blend) return low;
     const high = pcm[second + a] * (1 - t) + pcm[second + b] * t;
     return low + (high - low) * blend;
+  }
+
+  grain(row, a, t, pcm, ratio = 1) {
+    let b = a + this.offsetB * ratio;
+    if (b >= rowLength) b -= rowLength;
+    const next = this.interpolate(row, b, b + 1 === rowLength ? 0 : b + 1, t, pcm);
+    if (this.mix >= 1) return next;
+    let i = a + this.offsetA * ratio;
+    if (i >= rowLength) i -= rowLength;
+    const old = this.interpolate(row, i, i + 1 === rowLength ? 0 : i + 1, t, pcm);
+    // The coherent part of a cycle adds linearly, the turbulent residue
+    // adds in power. Compensate only the latter at the splice.
+    return (old + (next - old) * this.mix) * (1 + 0.22 * this.mix * (1 - this.mix));
   }
 
   read(advance, rev, throttle) {
     this.position += advance * resolution;
     if (this.position >= rowLength) this.position -= rowLength;
+    this.elapsed += advance;
+    if (this.elapsed >= this.until) {
+      this.elapsed -= this.until;
+      this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+      this.offsetA = this.offsetB;
+      const choices = rowLength / this.cycle - 1;
+      this.offsetB = (this.offsetA + this.cycle * (1 + ((this.seed >>> 9) % choices))) % rowLength;
+      this.until = 5 + (this.seed & 7);
+    }
+    const f = Math.min(1, this.elapsed * 0.4);
+    this.mix = f * f * (3 - 2 * f);
     const tick = this.position | 0;
     const offset = this.offset[tick] + (this.offset[tick + 1] - this.offset[tick]) * (this.position - tick);
     const head = this.position - offset;
     const a = head | 0;
-    const b = a + 1 === rowLength ? 0 : a + 1;
     const t = head - a;
     // Interpolate along both RPM and load while pitch stays locked to
     // cylinder count. The last seven rows are closed-throttle deceleration.
     const row = Math.max(0, Math.min(16, ((rev - 0.16) * 14.8) / this.pitch + 3.4 * throttle));
     const coastRow = 17 + Math.max(0, Math.min(6, (rev - 0.14) * 7));
-    const on = this.interpolate(row, a, b, t);
-    const off = this.interpolate(coastRow, a, b, t);
+    const on = throttle > 0.0001 ? this.grain(row, a, t, this.samples) : 0;
+    const off = throttle < 0.9999 ? this.grain(coastRow, a, t, this.samples) : 0;
     if (this.intake) {
       // Twin-scroll / divided headers carry alternating pressure pulses.
       // The second reading runs at half firing rate on these layouts.
       this.runner += advance * resolution * this.split;
       if (this.runner >= rowLength) this.runner -= rowLength;
       const j = this.runner | 0;
-      const k = j + 1 === rowLength ? 0 : j + 1;
       const body = Math.max(0, Math.min(10, 14.2 * rev * this.travel + 2 * throttle - 5.4));
-      this.port = this.interpolate(body, j, k, this.runner - j, this.intake);
+      this.port = this.grain(body, j, this.runner - j, this.intake, this.split);
       // Both banks breathe through the same plenum. Retain the full firing
       // order above the divided intake note, especially at large openings.
       if (this.split < 1) {
-        const shared = this.interpolate(body, a, b, t, this.intake);
+        const shared = this.grain(body, a, t, this.intake);
         this.port = this.port * this.division + shared * (1.1 - this.division + 0.15 * throttle);
       }
       // Last row is an independent exhaust idle, always at full firing rate.
-      const pos = rowLength * 11;
-      this.idle = this.intake[pos + a] * (1 - t) + this.intake[pos + b] * t;
+      if (rev < 0.27) this.idle = this.grain(11, a, t, this.intake);
     }
     return off + (on - off) * throttle;
   }
@@ -111,23 +141,47 @@ class Resonance {
 // Per-event weighting follows the firing sequence. The profiles are
 // synthesized approximations of different engine layouts.
 const voices = {
+  'i30-n-2021': {
+    order: [1, 0.82, 0.96, 0.74],
+    pitch: 1.048,
+    turbo: 1.05,
+    rasp: 1.07,
+    bank: 0.2,
+    fire: 1.16,
+    inlet: 1.06,
+    exhaust: 1.01,
+    flutter: 0.51,
+  },
   s14: {
-    order: [1, .76, .81, .69], pitch: .934, turbo: 1.21, rasp: .91,
-    bank: .24, fire: 1.02, inlet: .95, exhaust: 1.07, flutter: .74,
+    order: [1, 0.76, 0.81, 0.69],
+    pitch: 0.934,
+    turbo: 1.21,
+    rasp: 0.91,
+    bank: 0.24,
+    fire: 1.02,
+    inlet: 0.95,
+    exhaust: 1.07,
+    flutter: 0.74,
   },
   mx5: {
-    order: [1, .92, .98, .89], pitch: 1.21, turbo: 0, rasp: 1.16,
-    bank: .07, fire: .48, inlet: 1.26, exhaust: .88,
+    order: [1, 0.92, 0.98, 0.89],
+    pitch: 1.21,
+    turbo: 0,
+    rasp: 1.16,
+    bank: 0.07,
+    fire: 0.48,
+    inlet: 1.26,
+    exhaust: 0.88,
   },
   jimny: {
-    order: [1, .81, .94, .73],
+    order: [1, 0.81, 0.94, 0.73],
     pitch: 1.16,
     turbo: 0,
     rasp: 1.21,
-    bank: .12,
-    fire: .55,
+    bank: 0.12,
+    fire: 0.55,
     inlet: 1.37,
-    exhaust: .84,
+    exhaust: 0.84,
   },
   hatch: { order: [1, 0.66, 0.9, 0.57], pitch: 1, turbo: 1, rasp: 1, bank: 0.28, fire: 1.08, flutter: 0.42 },
   'elantra-n': {
@@ -194,6 +248,67 @@ const voices = {
   },
 };
 
+// Tailpipe return paths in milliseconds, collector reflection, high-order
+// transmission and differential outlet width. These describe sound design,
+// not manufacturer measurements. The chamber responds to the actual bank
+// and firing pulses, so its resonances stay fixed as engine speed sweeps.
+const pipework = {
+  hatch: [5.6, 8.7, 0.49, 0.88, 0.63],
+  'i30-n-2021': [5.1, 8.1, 0.42, 0.97, 0.79],
+  'elantra-n': [6.4, 9.1, 0.38, 0.81, 0.7],
+  s14: [6.7, 10.4, 0.55, 0.86, 0.15],
+  mx5: [4.4, 6.4, 0.34, 1.18, 0.14],
+  jimny: [4.9, 6.9, 0.28, 0.77, 0.16],
+  wrx: [7.3, 11.8, 0.63, 0.89, 0.82],
+  golf: [6.9, 10.5, 0.46, 0.83, 0.43],
+  nsx: [3.45, 5.8, 0.31, 1.09, 0.87],
+  r34: [6.2, 9.8, 0.47, 0.93, 0.27],
+  911: [3.8, 5.5, 0.56, 1.17, 0.96],
+  rx7: [4.1, 7.5, 0.36, 1.22, 0.38],
+};
+
+class Silencer {
+  constructor(rate, model) {
+    const [a, b, reflection, edge, width] = Object.hasOwn(pipework, model) ? pipework[model] : pipework.hatch;
+    this.primary = new Float32Array(Math.round(a * rate * 0.001));
+    this.returnPath = new Float32Array(Math.round(b * rate * 0.001));
+    this.a = this.b = this.body = this.side = this.mid = this.damping = 0;
+    this.reflection = reflection;
+    this.edge = edge;
+    this.width = width;
+    this.loss = 1 - decay(rate, 1 / (tau * 1670 * edge));
+    this.low = 1 - decay(rate, 1 / (tau * 231));
+  }
+  tick(x, valve, effort) {
+    // Two lossy reflections with opposite signs at the perforated core
+    // and outlet. Their timing controls where the note swells and dips.
+    const a = this.primary[this.a],
+      b = this.returnPath[this.b];
+    this.damping += (a - this.damping) * this.loss;
+    this.primary[this.a] = x - 0.35 * this.damping + 0.19 * b;
+    this.returnPath[this.b] = this.damping - 0.27 * b;
+    if (++this.a === this.primary.length) this.a = 0;
+    if (++this.b === this.returnPath.length) this.b = 0;
+    const reflected = this.reflection * (b * 0.65 - this.damping);
+    this.body += (x + reflected - this.body) * this.low;
+    this.mid += (x - this.mid) * this.loss;
+    // Keep bass centred. Separate only the shorter, brighter wavefronts.
+    this.side = this.width * (a - this.damping) * (0.18 + 0.24 * valve);
+    const bright = (x - this.mid) * this.edge;
+    return (
+      this.mid +
+      bright * (0.38 + 0.96 * valve) +
+      reflected * (0.88 - 0.43 * valve) +
+      this.body * (0.11 + 0.25 * effort)
+    );
+  }
+  reset() {
+    this.primary.fill(0);
+    this.returnPath.fill(0);
+    this.body = this.side = this.mid = this.damping = 0;
+  }
+}
+
 export class Powertrain {
   constructor(rate, model = 'hatch', electric = false, pcm, induction) {
     this.rate = rate;
@@ -201,6 +316,22 @@ export class Powertrain {
     this.electric = electric;
     const profile = Object.hasOwn(voices, model) ? voices[model] : voices.hatch;
     const { order, pitch, turbo, rasp } = profile;
+    this.silencer = new Silencer(rate, model);
+    this.exhaustMode = this.modeTarget = 1;
+    this.gear = 1;
+    this.valveTravel = 1 - decay(rate, 0.086);
+    this.valveOpen = this.hot = 0;
+    this.heatTime = 1 - decay(rate, 0.46);
+    this.coolTime = 1 - decay(rate, 2.2);
+    this.cutStrength = this.cutLength = this.shot = this.stumble = this.chargeUp = 0;
+    this.chargeDecay = decay(rate, 0.066);
+    this.stumbleDecay = decay(rate, 0.0062);
+    this.lash = new Resonance(rate, 2165 * pitch, 0.0007);
+    this.casting = new Resonance(rate, 836 * pitch, 0.0016);
+    this.lip = new Resonance(rate, 2860 * pitch, 0.00042);
+    this.kick = new Resonance(rate, 93 * pitch, 0.017);
+    this.rattle = new Resonance(rate, 358 * pitch, 0.0038);
+    this.jetHP = this.bleed = this.reportTilt = 0;
     this.rotary = model === 'rx7';
     this.highCam = model === 'nsx';
     this.lifted = false;
@@ -313,70 +444,149 @@ export class Powertrain {
     return x / 2147483648;
   }
 
-  control({ rpm, load, speed, brake, shift, lift, down, front = false, cutTime = 0.08 }) {
+  reset() {
+    // A respawn is a discontinuity. Drop energy stored in the exhaust,
+    // including delayed reflections and resonators, before accepting pedal.
+    this.overrun = this.nextPop = this.afterfire = this.residual = this.miss = this.shot = 0;
+    this.cut = this.blip = this.refill = this.clutch = this.flutter = this.limiter = this.relief = 0;
+    this.hot = this.charge = this.boost = this.spin = this.swing = this.valveOpen = this.flow = 0;
+    this.shock = this.pop = this.ringTime = this.bark = this.puff = this.blast = this.diffuser = 0;
+    this.stumble = this.chargeUp = this.bleed = this.jetHP = this.bangLP = 0;
+    this.aperture = this.load = this.targetLoad;
+    this.rpm = this.targetRPM;
+    this.dc = this.smoothed = this.bellows = this.exhaustBass = this.portBass = this.portLP = 0;
+    this.shiftPop = false;
+    this.exhaustMode = this.modeTarget;
+    this.camBlend = this.air = this.tail = this.hunt = this.regen = this.motorAir = 0;
+    this.lifted = false;
+    this.speed = this.targetSpeed;
+    this.can.fill(0);
+    this.pipeDelay.fill(0);
+    this.manifoldDelay.fill(0);
+    this.airDelay.fill(0);
+    this.longHeader?.fill(0);
+    this.silencer.reset();
+    for (const part of Object.values(this)) if (part instanceof Resonance) part.y = part.last = 0;
+  }
+
+  // exhaust: 0 Street, 1 Sport, 2 Track. shiftStrength is the pedal/load
+  // *before* torque interruption. Old senders can rely on manifold pressure.
+  control({
+    rpm = this.targetRPM,
+    load = this.targetLoad,
+    speed = this.targetSpeed,
+    brake = 0,
+    shift,
+    lift,
+    down,
+    front = false,
+    cutTime = 0.08,
+    shiftStrength,
+    exhaust,
+    gear,
+    reset = false,
+  }) {
     this.frontTarget = +front;
     this.targetRPM = rpm;
     this.targetSpeed = speed;
     this.targetLoad = load;
     this.brake = brake;
-    if (this.electric) return;
+    if (Number.isFinite(gear)) this.gear = gear;
+    if (Number.isFinite(exhaust)) this.modeTarget = Math.max(0, Math.min(2, exhaust));
+    if (!this.modeTarget) this.afterfire = 0;
+    if (reset) this.reset();
+    if (this.electric || reset) return;
+    const heat = 0.35 * this.hot + 0.65 * this.charge;
+    const rpmFactor = unit((this.rpm - 1950) / 3650);
+    if (shift || lift || down) this.shot = 0;
     if (down) {
-      // Match revs before the clutch bites, even on a closed pedal.
       this.blip = 0.158;
-      this.cut = 0;
+      this.cut = this.refill = 0;
       this.shiftPop = false;
-      this.nextPop = 0.17;
-      this.level = 0.44 + 0.36 * this.charge;
-      this.overrun = this.rpm > 2500 ? 2 : 0;
+      this.nextPop = 0.17 + 0.011 * this.random();
+      this.level = 0.4 + 0.22 * heat;
+      this.overrun = this.rpm > 2500 ? (this.modeTarget > 1.5 ? 3 : 2) : 0;
     } else if (shift || lift) {
       this.relief = Math.max(this.boost, this.spin);
       this.flutter = 1;
       this.flutterPhase = 0;
-      this.level = this.charge;
-      this.shiftPop = shift;
-      this.blip = 0;
+      this.shiftPop = !!shift;
+      this.blip = this.overrun = this.residual = 0;
       if (shift) {
-        this.cut = Math.max(0.04, Math.min(0.14, cutTime));
-        this.refill = this.charge;
-        // A light, early change barely touches the pressure reserve. A
-        // hard cut at redline can ignite twice before the clutch closes.
-        this.overrun = this.charge < 0.15 ? 0 : this.charge < 0.52 ? 1 : this.random() > 0.3 ? 3 : 2;
-        this.nextPop = 0.018 + 0.007 * this.random();
-      } else if (this.rpm > 2850) {
-        this.residual = this.charge * this.fireGain;
-        this.overrun = Math.ceil((1.5 + this.level * 4 + this.random()) * this.fireGain);
-        this.nextPop = 0.068 + 0.036 * this.random();
+        this.cut = this.cutLength = Math.max(0.04, Math.min(0.14, cutTime));
+        const pedal = Number.isFinite(shiftStrength)
+          ? unit(shiftStrength)
+          : unit(Math.max(this.load, this.charge));
+        this.cutStrength = this.level = (0.53 * heat + 0.47 * pedal) * (0.14 + 0.86 * rpmFactor);
+        this.refill = pedal * (0.38 + 0.62 * this.charge);
+        // A quiet, early short shift should feel mechanical. A hot cut
+        // lets fuel collect for one dense report and smaller follow-ups.
+        if (this.level > 0.26 && pedal > 0.2 && this.charge > 0.16) {
+          this.overrun = 1;
+          if (this.level > 0.51 && this.modeTarget > 0.25) this.overrun++;
+          if (this.level > 0.78 && this.modeTarget > 0.25 && this.random() < this.modeTarget - 0.89)
+            this.overrun++;
+          this.nextPop = 0.017 + 0.004 * this.random();
+        }
+      } else if (this.rpm > 2850 && heat > 0.1) {
+        this.level = unit(0.82 * heat + 0.18 * rpmFactor);
+        this.residual = this.level * this.fireGain * (0.55 + 0.45 * this.modeTarget);
+        this.overrun = Math.ceil(
+          (1.25 + this.level * 3.2 + this.random()) * this.fireGain * (0.4 + 0.6 * this.modeTarget),
+        );
+        this.nextPop = 0.076 + 0.033 * this.random();
       }
     }
   }
 
-  // Drive the shortest pressure wave directly, then let the chamber,
-  // silencer and the turbulent jet ring out on different time scales.
+  // A hot collector can double-fire, then run lean and skip several
+  // cycles. Time each event on the sample clock in firing intervals.
   afterburn(dt, rev) {
     if (!this.overrun) return 0;
-    if (!this.shiftPop && (this.targetLoad > 0.32 || rev < 0.29)) {
+    if ((!this.shiftPop && (this.targetLoad > 0.32 || rev < 0.29)) || (this.shiftPop && !this.cut)) {
       this.overrun = 0;
       return 0;
     }
     this.nextPop -= dt;
     if (this.nextPop > 0) return 0;
-    const count = this.overrun--;
-    const amount = this.shiftPop ? 0.6 + 0.2 * count : 0.12 + 0.18 * count;
-    const strength = this.fireGain * amount * (0.21 + this.level * 0.87) * (1 + 0.37 * this.random());
-    if (!this.shiftPop) this.afterfire = Math.max(this.afterfire, Math.min(1, strength));
+    this.overrun--;
+    const n = this.shot++;
+    const mode = this.modeTarget;
+    const shape = this.shiftPop
+      ? n === 0
+        ? 1.19
+        : n === 1
+          ? 0.74
+          : 0.44
+      : (0.89 / (1 + 0.37 * n)) * (n % 3 === 1 ? 1.17 : 0.89);
+    const random = 1 + this.random() * (this.shiftPop ? 0.15 : 0.37);
+    const strength = Math.min(
+      1.46,
+      this.fireGain *
+        shape *
+        (0.12 + 0.93 * this.level) *
+        random *
+        (0.35 + 0.65 * Math.min(1, mode) + 0.22 * Math.max(0, mode - 1)),
+    );
+    if (!this.shiftPop && this.modeTarget > 0) this.afterfire = Math.max(this.afterfire, Math.min(1, strength));
     this.pop = strength;
     this.bark = Math.max(this.bark, strength);
     this.puff = strength;
     this.shockTime = 0;
     this.shock = strength;
-    this.ringTime = this.rate * 0.16;
-    this.shockStep = dt * this.pipePitch / (0.0011 + 0.0012 * strength + 0.0004 * this.random());
-    // A hot manifold gives a quick double report, then widens the gaps
-    // as the mixture runs out. Use the local crank period for spacing.
-    const beats = this.shiftPop ? 4 : count >= 4 ? 10 : 16;
-    const interval = beats * 120 / (this.order.length * this.rpm);
-    this.nextPop = Math.max(0.013, Math.min(0.18, interval) * (1 + 0.51 * this.random()));
-    if (this.shiftPop && this.nextPop > this.cut) this.overrun = 0;
+    this.ringTime = Math.round(this.rate * 0.18);
+    this.reportTilt = 0.8 + 0.26 * this.random() + 0.18 * mode;
+    this.shockStep = (dt * this.pipePitch) / (0.00125 + 0.00136 * strength + 0.00039 * this.random());
+    const spacing = 120 / (this.order.length * this.rpm);
+    if (this.shiftPop) {
+      this.nextPop = Math.max(0.012, spacing * (3.9 + 1.32 * this.random()));
+      if (this.nextPop > this.cut - 0.004) this.overrun = 0;
+    } else {
+      const pair = n % 2 === 0 && this.random() > 0.03;
+      this.nextPop = pair
+        ? 0.022 + 0.008 * this.random()
+        : Math.min(0.25, spacing * (12 + 3 * n + 6 * this.random()) + 0.024);
+    }
     return strength;
   }
 
@@ -449,6 +659,7 @@ export class Powertrain {
       // rather than repeating the throttle attack throughout the gear.
       if (!this.cut && this.refill) {
         this.clutch = this.refill;
+        this.chargeUp = this.refill * this.cutStrength;
         this.refill = 0;
       }
       this.clutch *= this.clutchTime;
@@ -468,6 +679,18 @@ export class Powertrain {
       const load = this.load,
         rev = this.rpm / 7100;
       this.charge += (load * Math.min(1, rev * 1.46) - this.charge) * this.chargeTime;
+      // Heat accumulates across gears. A valved exhaust stays damped
+      // at cruise and opens into the upper orders under sustained load.
+      const targetHeat = load * unit(rev * 1.37);
+      this.hot += (targetHeat - this.hot) * (targetHeat > this.hot ? this.heatTime : this.coolTime);
+      this.exhaustMode += (this.modeTarget - this.exhaustMode) * this.valveTravel;
+      const mode = this.exhaustMode;
+      const effort = load * unit(0.39 + 0.64 * rev + 0.024 * (this.gear - 2));
+      this.valveOpen +=
+        (unit(0.03 + 0.24 * mode + effort * (0.28 + 0.32 * mode)) - this.valveOpen) * this.valveTravel;
+      const valveLift = this.valveOpen;
+      this.chargeUp *= this.chargeDecay;
+      this.stumble *= this.stumbleDecay;
       const noise = this.random();
       const breath = (this.noiseLP += (noise - this.noiseLP) * this.lowpass);
 
@@ -475,6 +698,7 @@ export class Powertrain {
       let bank = 0;
       let burble = 0;
       this.residual *= this.emptyTime;
+      this.bleed *= this.bodyDecay;
       if (this.targetLoad > 0.3 || rev < 0.3) this.residual = 0;
       // At low load port overlap makes the rotary idle unevenly.
       if (this.rotary) this.rotor = (this.rotor + (this.rpm * dt) / 240) % 1;
@@ -497,10 +721,18 @@ export class Powertrain {
         bank = this.cylinder % 2 ? spark : -spark;
         this.cylinder = (this.cylinder + 1) % this.order.length;
         this.air = spark;
+        // Each cylinder contributes a different little packet of pressure
+        // during the cut. A short run of partial burns links the initial
+        // report to clutch take-up; this isn't a second train of bangs.
+        if (this.cut > 0 && this.cutStrength > 0.16) {
+          const t = 1 - this.cut / this.cutLength;
+          this.stumble = this.cutStrength * (0.28 + 0.27 * this.random()) * spark * (1 - 0.57 * t);
+        }
         // Residual mixture lights in small, uneven groups of cylinders
         // behind the louder afterfire. A quiet burble never emits a flame.
-        if (this.residual > 0.02 && this.random() > 0.72) {
-          burble = this.residual * spark * (0.54 + 0.44 * this.random());
+        if (this.residual > 0.025 && this.random() > 0.88 - 0.39 * this.bleed) {
+          this.bleed = this.residual;
+          burble = this.residual * spark * (0.52 + 0.41 * this.random());
           this.miss = burble;
         }
         this.flutterAir = 0.75 * this.flutterAir + 0.25 * this.random();
@@ -534,21 +766,26 @@ export class Powertrain {
       // follows each exhaust event and widens into a roar at full throttle.
       const gas = this.air * (0.061 + 0.17 * load);
       const fuel = 0.32 + 0.85 * load - 0.09 * rev;
-      const pressure = fuel * spark + burst * 0.68;
+      const pressure = fuel * spark + burst * 0.56 + this.stumble * spark * 1.8;
       const low = 0.55 * this.bass.tick(pressure) + 0.41 * this.body.tick(pressure);
       const throat = this.pipe.tick(pressure) * (0.19 + 0.22 * load);
       const bite = this.valve.tick(pressure) * (0.07 + 0.19 * load);
       const induction = this.inlet.tick(spark) * (0.052 + 0.33 * load * rev);
       const jet = this.bark * noise * this.noiseScale;
-      const snap =
-        this.report(burst) + 0.084 * this.crackle.tick(jet) + 0.059 * this.scatter.tick(jet) + this.pop * noise * 0.11;
+      this.jetHP += (jet - this.jetHP) * this.bangFilter;
+      const concussion = this.report(burst);
+      const tearing =
+        this.lip.tick(burst) * 0.18 + this.scatter.tick(jet - this.jetHP) * 0.082 + this.crackle.tick(jet) * 0.067;
+      const snap = concussion + tearing * this.reportTilt + this.pop * noise * 0.075;
       const after =
-        0.57 * this.case.tick(burst) +
+        0.37 * this.case.tick(burst) +
+        0.45 * this.kick.tick(burst + burble * 0.36) +
+        0.46 * this.rattle.tick(burble + this.stumble * spark) +
         0.09 * this.crack.tick(burst) +
         0.74 * this.chamber.tick(burst) +
         0.31 * this.collector.tick(burst) +
         this.pop * (0.8 * breath + 0.11 * noise) +
-        this.blast * 0.5 * Math.sin(tau * this.gate) +
+        this.blast * 0.39 * Math.sin(tau * this.gate) +
         this.puff * 0.41 * (low + throat + 0.24 * bite);
       // Valve pulses gate the turbulent air entering the airbox. Pass
       // it through two shorter resonances so a sustained high note
@@ -574,7 +811,9 @@ export class Powertrain {
         const idle = Math.max(0, Math.min(1, 2.1 - 8 * rev)) * (1 - this.aperture);
         combustion += (0.63 * this.exhaust.idle - combustion) * idle;
         this.portBass += (this.exhaust.port - this.portBass) * this.portCorner;
-        port = (this.exhaust.port - 0.67 * this.portBass) * this.inletGain *
+        port =
+          (this.exhaust.port - 0.67 * this.portBass) *
+          this.inletGain *
           (0.085 + 1.08 * load + 0.54 * attack + 0.49 * rev * this.aperture + 0.32 * cam * load);
       }
       combustion = combustion * (1 + lope * 0.65) + uneven;
@@ -597,12 +836,23 @@ export class Powertrain {
       this.flow += (load * (0.32 + 0.68 * rev) - this.flow) * this.fillTime;
       const opening = this.flow + attack * 0.58;
       const texture = (0.29 + Math.abs(combustion) + this.air * 0.56) * noise * this.noiseScale;
-      const roar = this.caseAir.tick(texture) * 0.035 + this.box.tick(texture) * 0.047 +
+      const roar =
+        this.caseAir.tick(texture) * 0.035 +
+        this.box.tick(texture) * 0.047 +
         this.edge.tick(texture) * 0.049 * this.rasp;
-      const outlet = this.exhaustBass + (combustion - this.exhaustBass) * (0.57 + 0.74 * opening);
-      const dry = outlet * (1 + 0.21 * this.flutterAir) + roar * (opening + this.miss) +
-        0.82 * this.burble.tick(burble) + gas * breath + after + rumble * 0.75 + rasp * 0.42 + bark + port * 0.17 +
-        inductionEdge - 0.34 * header;
+      const outlet =
+        this.exhaustBass + (combustion - this.exhaustBass) * (0.56 + 0.61 * opening + 0.35 * valveLift);
+      // Recorded deceleration drives the uneven tail underneath discrete
+      // pops. Release the stored mixture immediately if power resumes.
+      const scavenging = this.miss + this.stumble + 0.42 * this.bleed;
+      const portPressure = outlet * (1 + 0.15 * this.flutterAir + 0.44 * scavenging + 0.33 * this.chargeUp);
+      const depth = this.burble.tick(burble) * 0.83 + gas * breath + after + rumble * 0.63 - 0.34 * header;
+      const dry =
+        this.silencer.tick(portPressure + depth + roar * (opening * 0.78 + scavenging), valveLift, effort) +
+        rasp * 0.35 +
+        bark +
+        port * 0.17 +
+        inductionEdge;
       const echo = this.pipeDelay[this.pipeIndex];
       const runner = this.manifoldDelay[this.runnerIndex];
       this.pipeDelay[this.pipeIndex] = dry - 0.19 * echo;
@@ -617,7 +867,16 @@ export class Powertrain {
       const barrel = (this.bellows - this.dc) * load * (0.27 + 0.62 * rev);
       const pipe = 0.46 * clip((wave - this.dc) * (1.12 + load * 0.47)) + 0.32 * clip(barrel);
       const intake = (induction - 0.49 * runner + 0.2 * gas * noise) * (0.17 + attack * 0.24);
-      const body = pipe * (0.94 - 0.24 * this.front) + intake * (1 + this.front * 0.36);
+      // A lighter vibrating head cover and cam train are audible near
+      // idle and from the bonnet. A rotary has no cam or lifter noise.
+      const tick = this.rotary ? 0 : spark * (1 - 0.56 * rev);
+      const mechanical =
+        (this.lash.tick(tick) * 0.043 + this.casting.tick(tick) * 0.032) *
+        (0.43 + 0.63 * this.front + 0.43 * (1 - load));
+      const body =
+        pipe * (0.77 + 0.15 * mode - 0.218 * this.front) * (0.87 + 0.13 * load) +
+        intake * (1 + this.front * 0.36) +
+        mechanical;
       this.smoothed += (body - this.smoothed) * (0.19 + 0.25 * load + 0.12 * rev);
 
       // Turbo pressure winds up slowly and vents quickly through the bypass.
@@ -651,9 +910,9 @@ export class Powertrain {
       const whistle = Math.sin(this.whistle * tau) * spool * (0.033 + 0.038 * this.flutterDepth);
       const turbo = pressureNoise + discharge + valve + whistle;
       const growl = (0.34 + 0.13 * this.front) * clip((0.48 * this.portLP + 0.52 * port) * 2.8);
-      const spread = 0.155 * clip(delayed * 2.58);
+      const spread = 0.154 * clip(delayed * 2.58) + 0.23 * clip(this.silencer.side * 1.82);
       this.bangLP += (snap - this.bangLP) * this.bangFilter;
-      const bang = 0.48 * clip(this.bangLP * 1.85) * (1 - this.front * 0.38);
+      const bang = 0.53 * clip(this.bangLP * 1.62) * (1 - this.front * 0.38);
       const middle = this.smoothed + growl + bang + 0.13 * clip(gasp * 1.9);
       left[i] = limit(middle + turbo * 1.14 - 0.056 * runner + spread);
       right[i] = limit(middle + turbo * 0.72 + 0.051 * runner - 0.81 * spread);
