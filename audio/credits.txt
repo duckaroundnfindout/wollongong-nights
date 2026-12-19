@@ -1,0 +1,26 @@
+exhaust-v1.pcm
+
+Adapted from “Sports Car Accelerating/Speeding Up Fast - Exhaust”
+by EvanBoyerman, published on Freesound.
+https://freesound.org/people/EvanBoyerman/sounds/754775/
+
+The recording and sample bank use Creative Commons Attribution 4.0.
+https://creativecommons.org/licenses/by/4.0/
+
+Changes include excerpting, resampling, filtering, harmonic phase
+alignment, level adjustment and crossfading to create loops.
+
+induction-v1.pcm
+
+Rows 1–11 adapted from “Incar Speeding 2” by HarryPeeks on Freesound.
+https://freesound.org/people/HarryPeeks/sounds/271373/
+Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+
+Row 12 adapted from “Sports Car Idling - Exhaust” by EvanBoyerman.
+https://freesound.org/people/EvanBoyerman/sounds/754777/
+Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Both extracts were reduced to mono, filtered, resampled to cylinder
+firings, phase-aligned, equalized, normalized and crossfaded into loops.

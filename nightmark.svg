@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 158 53">
+  <title>Wollongong Nights</title>
+  <defs>
+    <linearGradient id="horizon" x2="0" y2="1">
+      <stop stop-color="#ffdf82"/><stop offset=".43" stop-color="#ff8952"/><stop offset="1" stop-color="#ff315c"/>
+    </linearGradient>
+    <path id="o" fill-rule="evenodd" d="M3 0h8l2 2v10l-3 3H2l-2-2V3zm1 3.6v7.8h5V3.6z"/>
+    <path id="n" d="M0 0h4.7L9 8.4V0h4v15H8.4L4 6.5V15H0Z"/>
+    <path id="g" d="M3 0h10v3.5H4v8h5V9H6V6h7v6l-3 3H2l-2-2V3Z"/>
+  </defs>
+  <g transform="translate(14 1) skewX(-15)">
+    <g fill="#fff">
+      <path d="M0 0h4v10l2.7-10h4.2l1.7 10L14 0h4l-3 15h-5L8.3 6 6 15H.8Z"/>
+      <use href="#o" x="19"/><path d="M33.5 0h4v11.5H44V15H33.5zM45.5 0h4v11.5H56V15H45.5Z"/>
+      <use href="#o" x="57.5"/><use href="#n" x="72"/><use href="#g" x="86.5"/>
+      <use href="#o" x="101"/><use href="#n" x="115.5"/><use href="#g" x="130"/>
+    </g>
+    <g transform="translate(0 17) scale(1.85 2.27)" fill="url(#horizon)">
+      <use href="#n"/><path d="M14.5 0H19V15H14.5Z"/>
+      <use href="#g" x="20.5"/>
+      <path d="M35 0h4.5v5.6h4V0H48v15h-4.5V9.4h-4V15H35zM49.5 0H63v3.7h-4.5V15H54V3.7h-4.5Z"/>
+      <path d="M67.5 0h10v3.5h-9v2.2h7l2 2V12l-3 3h-10v-3.5h9V9.2h-7l-2-2V3Z"/>
+    </g>
+  </g>
+</svg>

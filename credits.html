@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Credits · Wollongong Nights</title>
+<style>
+  * {box-sizing:border-box}
+  :root {font:16px/1.55 system-ui,sans-serif; color:#d2dcea; background:#090f18; --aqua:#83ece4; --gold:#ffc255}
+  body {margin:0; background:radial-gradient(ellipse 90% 36rem at 10% -12rem,#1c4050,transparent)}
+  main {max-width:60rem; margin:auto; padding:2rem max(5%,env(safe-area-inset-right)) max(4rem,env(safe-area-inset-bottom)) max(5%,env(safe-area-inset-left))}
+  a {color:var(--aqua);text-underline-offset:.18em; text-decoration-thickness:1px; overflow-wrap:anywhere}
+  a:hover {color:white}
+  a:focus-visible,summary:focus-visible {outline:2px solid var(--gold);outline-offset:.25rem}
+  header,nav {display:flex;gap:.7rem 1.5rem; align-items:center; flex-wrap:wrap}
+  header {justify-content:space-between}
+  header a,nav a,header strong,h1,h2 {font-weight:900;text-transform:uppercase}
+  header a,nav a,header strong {font-size:.8rem;letter-spacing:.1em}
+  header a {padding:.65rem 1rem; background:var(--gold);color:#101722; text-decoration:none}
+  header a:hover{background:white;color:#101722}
+  h1,h2 {font-style:italic;color:white;letter-spacing:-.045em;line-height:1.12;margin:0}
+  h1 {font-size:clamp(3rem,9vw,5.4rem); margin-top:2.4rem}
+  h2 {font-size:clamp(1.55rem,5vw,2rem)}
+  nav {margin-top:1.2rem}
+  section {margin-top:2.3rem; padding-top:1.75rem; border-top:1px solid #314053}
+  h3 {color:var(--gold); font-size:1rem; margin:1.6rem 0 .35rem}
+  p {margin:.8rem 0}
+  ul {list-style:none; padding:0; margin:0}
+  li {display:grid;grid-template-columns:minmax(11rem,1.65fr) 1fr;gap:.75rem; padding:.58rem 0; border-bottom:1px solid #1c2838}
+  li span {text-align:right}
+  li a {font-weight:650}
+  summary {cursor:pointer; color:var(--aqua); font-weight:700; padding:.8rem 0}
+  pre {white-space:pre-wrap;overflow-wrap:anywhere;font: .875rem/1.55 ui-monospace,monospace}
+  @media(max-width:28rem){li {display:block} li span{display:block; text-align:left} main{padding-top:1rem}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>Wollongong Nights</strong><a href="./">Play game ↗</a></header>
+<h1>Credits</h1>
+<p>Thanks to the artists, sound recordists, map contributors and developers whose work brings these streets to life.</p>
+<nav aria-label="Credits"><a href="#roads">Roads</a><a href="#cars">Vehicles</a><a href="#sound">Audio</a><a href="#light">Surfaces</a><a href="#code">Software</a></nav>
+<section id="roads">
+<h2>Roads &amp; terrain</h2>
+<p>Corrimal Street map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. The <a href="./world/corridor.json" download>adapted corridor database</a> is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database Licence 1.0</a>.</p>
+<p>Macquarie Pass uses the NSW Foundation Spatial Data Framework
+<a href="https://data.nsw.gov.au/data/en/dataset/nsw-foundation-spatial-data-framework-transport-road-segment">Road Segment</a> and
+<a href="https://data.nsw.gov.au/data/en/dataset/nsw-foundation-spatial-data-framework-elevation-and-depth-nsw-contours">NSW Contours</a> datasets.
+© State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW).
+<a href="https://www.nsw.gov.au/nsw-government/about-website/copyright">Creative Commons Attribution</a>.
+The game adapts the route and grades for its fictional road network.</p>
+</section>
+<section id="cars">
+<h2>Vehicles</h2>
+<p>The models below are licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Select a model to visit the creator’s original Sketchfab listing. The game rescales and optimises the meshes, animates the wheels and replaces paint, trim and lighting materials.</p>
+<h3>Garage</h3>
+<ul>
+<li><a href="https://sketchfab.com/3d-models/golf-r32-8171332b39be45e896a7fdf3c3e66354">Golf R32</a><span>Nick Broad</span></li>
+<li><a href="https://sketchfab.com/3d-models/honda-nsx-1990-1cc15628a00a4739a6b6c01128927c8d">Honda NSX 1990</a><span>Lexyc16</span></li>
+<li><a href="https://sketchfab.com/3d-models/mazda-rx-7-fd-d35ff630df614771b82e7b2f59035b1e">Mazda RX-7 FD</a><span>Lexyc16</span></li>
+<li><a href="https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c">Nissan Skyline R34 GT-R</a><span>Lexyc16</span></li>
+<li><a href="https://sketchfab.com/3d-models/porsche-911-e5d5f35870344bd4a005ef5599a63313">Porsche 911</a><span>Philipp Busse</span></li>
+<li><a href="https://sketchfab.com/3d-models/2006-subaru-impreza-wrx-sti-d2a7a11fec074476a797fec81ac4b0e8">2006 Subaru Impreza WRX STI</a><span>iammoney45</span></li>
+<li><a href="https://sketchfab.com/3d-models/2023-suzuki-jimny-sierra-8b7c4d136f6742e180faf654d874f14a">2023 Suzuki Jimny Sierra</a><span>tonielpro520</span></li>
+</ul>
+<h3>Traffic &amp; patrol</h3>
+<ul>
+<li><a href="https://sketchfab.com/3d-models/1991-honda-civic-eg6-f81da34570b145deb463fa091604d251">1991 Honda Civic EG6</a><span>rifdanzz</span></li>
+<li><a href="https://sketchfab.com/3d-models/2011-hyundai-i30-fd-036a13aefc3f48c5ba996aa2361b429e">2011 Hyundai i30 FD</a><span>D3NK</span></li>
+<li><a href="https://sketchfab.com/3d-models/2015-hyundai-tucson-7674a3bd168a451daf73fc0a33d39589">2015 Hyundai Tucson</a><span>razor24</span></li>
+<li><a href="https://sketchfab.com/3d-models/mazda-3-0811f0d3785243a5ad05bd1b84457273">Mazda-3</a><span>David_Holiday</span></li>
+<li><a href="https://sketchfab.com/3d-models/mercedes-sprinter-passenger-d3029b62317c4956bd0a28140ffef83d">Mercedes Sprinter Passenger</a><span>kuwalol93</span></li>
+<li><a href="https://sketchfab.com/3d-models/toyota-hilux-417915f419f945c8a424b2a7943eb25a">Toyota Hilux</a><span>David_Holiday</span></li>
+<li><a href="https://sketchfab.com/3d-models/volvo-truck-3d-model-557c9259640f4f41a273c04c35288cc6">VOLVO TRUCK 3d model</a><span>4sakthi4</span></li>
+</ul>
+<p>Patrol variants add fictional liveries and emergency lights. Vehicle names and marks belong to their respective owners. This independent game has no endorsement from vehicle manufacturers or public agencies.</p>
+</section>
+<section id="sound">
+<h2>Engine audio</h2>
+<p>These Freesound recordings were excerpted, filtered, resampled, phase-aligned, levelled and crossfaded into engine loops.</p>
+<h3>EvanBoyerman · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></h3>
+<p><a href="https://freesound.org/people/EvanBoyerman/sounds/754775/">Sports Car Accelerating/Speeding Up Fast - Exhaust</a> supplies the exhaust bank.
+<a href="https://freesound.org/people/EvanBoyerman/sounds/754777/">Sports Car Idling - Exhaust</a> supplies the last row of the induction bank.</p>
+<h3>HarryPeeks · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></h3>
+<p><a href="https://freesound.org/people/HarryPeeks/sounds/271373/">Incar Speeding 2</a> supplies the first eleven rows of the induction bank.</p>
+</section>
+<section id="light">
+<h2>Lighting &amp; surfaces</h2>
+<p>Environment lighting and surface scans from <a href="https://polyhaven.com/license">Poly Haven</a> under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</p>
+<ul>
+<li><a href="https://polyhaven.com/a/shanghai_bund">Shanghai Bund</a><span>Greg Zaal</span></li>
+<li><a href="https://polyhaven.com/a/asphalt_02">Asphalt 02</a><span>Rob Tuytel</span></li>
+<li><a href="https://polyhaven.com/a/red_brick_03">Red Brick 03</a><span>Rob Tuytel</span></li>
+<li><a href="https://polyhaven.com/a/concrete_wall_009">Concrete Wall 009</a><span>Charlotte Baglioni</span></li>
+<li><a href="https://polyhaven.com/a/sparse_grass">Sparse Grass</a><span>Amal Kumar</span></li>
+<li><a href="https://polyhaven.com/a/square_concrete_pavers">Square Concrete Pavers</a><span>Amal Kumar</span></li>
+<li><a href="https://polyhaven.com/a/worn_asphalt">Worn Asphalt</a><span>Amal Kumar</span></li>
+</ul>
+<p>Shop and apartment windows use AI-generated interior textures created for this game. The sandstone cuttings use procedural geometry made in Blender.</p>
+</section>
+<section id="code">
+<h2>Software</h2>
+<p>Built with <a href="https://threejs.org/">Three.js</a>, threejs-nextgen-plugins, <a href="https://meshoptimizer.org/">meshoptimizer</a>, <a href="https://www.rust-lang.org/">Rust</a> and <a href="https://vite.dev/">Vite</a>.</p>
+<details>
+<summary>MIT licence and software notices</summary>
+<pre>Three.js
+Copyright © 2010-2026 three.js authors
+
+threejs-nextgen-plugins
+Copyright (c) 2026 threejs-nextgen-plugins contributors
+
+meshoptimizer
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Rust standard library
+Copyright The Rust Project Developers (https://thanks.rust-lang.org)
+
+Vite
+Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+</pre>
+</details>
+</section>
+</main>
+</body>
+</html>
