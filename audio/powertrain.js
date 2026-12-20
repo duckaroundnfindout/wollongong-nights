@@ -333,6 +333,11 @@ export class Powertrain {
     this.silencer = new Silencer(rate, model);
     this.exhaustMode = this.modeTarget = 1;
     this.gear = 1;
+    this.mesh = this.meshHz = this.meshLevel = 0;
+    this.arch = new Resonance(rate, 1050, 0.0022);
+    this.liner = new Resonance(rate, 3110, 0.00094);
+    this.debrisSeed = 47279;
+    this.grit = this.tyrePan = this.nextStone = this.ring = this.pan = 0;
     this.valveTravel = 1 - decay(rate, 0.086);
     this.valveOpen = this.hot = 0;
     this.heatTime = 1 - decay(rate, 0.46);
@@ -469,6 +474,8 @@ export class Powertrain {
     this.stumble = this.chargeUp = this.bleed = this.jetHP = this.bangLP = 0;
     this.aperture = this.load = this.targetLoad;
     this.rpm = this.targetRPM;
+    this.mesh = this.meshHz = this.meshLevel = 0;
+    this.nextStone = this.ring = this.pan = 0;
     this.dc = this.smoothed = this.bellows = this.exhaustBass = this.portBass = this.portLP = 0;
     this.shiftPop = false;
     this.exhaustMode = this.modeTarget;
@@ -499,6 +506,8 @@ export class Powertrain {
     shiftStrength,
     exhaust,
     gear,
+    grit = 0,
+    tyrePan = 0,
     reset = false,
   }) {
     this.frontTarget = +front;
@@ -506,6 +515,8 @@ export class Powertrain {
     this.targetSpeed = speed;
     this.targetLoad = load;
     this.brake = brake;
+    this.grit = grit;
+    this.tyrePan = tyrePan;
     if (Number.isFinite(gear)) this.gear = gear;
     if (Number.isFinite(exhaust)) this.modeTarget = Math.max(0, Math.min(2, exhaust));
     if (!this.modeTarget) this.afterfire = 0;
@@ -663,9 +674,44 @@ export class Powertrain {
     }
   }
 
+  // Sparse strikes, spaced by distance rather than frame count. The wheel
+  // arch rings longer than its liner. Keep the random stream independent
+  // of combustion so a loose surface never changes the firing sequence.
+  debris(left, right) {
+    const travel = this.grit * Math.min(62, Math.abs(this.targetSpeed)) / this.rate;
+    const power = 0.042 + 0.067 * unit(Math.abs(this.targetSpeed) / 43);
+    for (let i = 0; i < left.length; i++) {
+      let stone = 0;
+      if (travel && (this.nextStone -= travel) <= 0) {
+        const seed = (Math.imul(this.debrisSeed, 1664525) + 1013904223) >>> 0;
+        this.debrisSeed = seed;
+        const chance = (seed & 4095) / 4096;
+        this.nextStone += 0.19 + 4.2 * chance * chance;
+        this.pan = (seed >>> 24) / 128 < 1 + this.tyrePan ? 0.76 : -0.76;
+        stone = power * (0.18 + 0.82 * ((seed >>> 12) & 4095) / 4096);
+        this.ring = this.rate * 0.024;
+      }
+      if (this.ring > 0) {
+        this.ring--;
+        const ping = this.arch.tick(stone) + this.liner.tick(stone * 0.68);
+        left[i] = limit(left[i] + (1 - this.pan) * ping);
+        right[i] = limit(right[i] + (1 + this.pan) * ping);
+      }
+    }
+  }
+
   render(left, right) {
-    if (this.electric) return this.motor(left, right);
+    if (this.electric) {
+      this.motor(left, right);
+      if (this.grit || this.ring > 0) this.debris(left, right);
+      return;
+    }
     const dt = 1 / this.rate;
+    const reverse = this.gear < 0;
+    const teeth = reverse ? 94 : 43 - 3.35 * this.gear;
+    const shaft = Math.abs(this.targetSpeed);
+    const hz = Math.min(2700, shaft * teeth * this.pipePitch);
+    const coupled = this.gear ? unit(shaft * 0.24) : 0;
     for (let i = 0; i < left.length; i++) {
       const revMatch = this.blip > 0 ? Math.sin((Math.PI * this.blip) / 0.158) : 0;
       this.blip = Math.max(0, this.blip - dt);
@@ -928,10 +974,23 @@ export class Powertrain {
       const spread = 0.154 * clip(delayed * 2.58) + 0.23 * clip(this.silencer.side * 1.82);
       this.bangLP += (snap - this.bangLP) * this.bangFilter;
       const bang = 0.53 * clip(this.bangLP * 1.62) * (1 - this.front * 0.38);
-      const middle = this.smoothed + growl + bang + 0.13 * clip(gasp * 1.9);
+      // Output shaft mesh follows road speed through a free rev and
+      // torque cut. Reverse brings the idler forward in the mix. The
+      // forward gears only sing under load or on closed-throttle coast.
+      this.meshHz += (hz - this.meshHz) * this.follow;
+      this.mesh += this.meshHz * dt;
+      if (this.mesh >= 1) this.mesh--;
+      const coast = unit((rev - 0.19) * 1.45) * (1 - load);
+      const level = reverse ? 0.033 + load * 0.019 : 0.006 * load + 0.011 * coast;
+      const engaged = this.cut ? 0 : coupled;
+      this.meshLevel += (level * engaged - this.meshLevel) * this.follow;
+      const teethNoise = Math.sin(tau * this.mesh) * (1 + 0.42 * breath);
+      const transmission = teethNoise * this.meshLevel * (0.83 + this.front * 0.4);
+      const middle = this.smoothed + growl + bang + 0.13 * clip(gasp * 1.9) + transmission;
       left[i] = limit(middle + turbo * 1.14 - 0.056 * runner + spread);
       right[i] = limit(middle + turbo * 0.72 + 0.051 * runner - 0.81 * spread);
     }
+    if (this.grit || this.ring > 0) this.debris(left, right);
   }
 }
 
