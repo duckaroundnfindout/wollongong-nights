@@ -31,11 +31,13 @@ class Exhaust {
     // modulation. Jump only whole four-stroke cycles, fade at identical
     // crank angles, preserve the phase and intake/exhaust relationship.
     this.offsetA = this.offsetB = this.mix = this.elapsed = 0;
-    this.cycle = (['r34', '911', 'nsx', 'golf'].includes(model) ? 6 : 4) * resolution;
+    // The V8 uses four-firing half cycles in this 36-event recording.
+    // Its full eight-event bank sequence runs separately in Powertrain.
+    this.cycle = (['r34', '911', 'nsx', 'golf', 'r35'].includes(model) ? 6 : 4) * resolution;
     this.until = 6;
     this.seed = 9221;
     this.port = this.idle = 0;
-    this.split = ['wrx', 'r34', '911'].includes(model) ? 0.5 : 1;
+    this.split = ['wrx', 'r34', '911', 'shelby', 'r35'].includes(model) ? 0.5 : 1;
     this.division = model === 'wrx' ? 0.6 : model === 'r34' ? 0.43 : 0.55;
     this.runner = 0;
     this.travel = model === 'wrx' ? 1.47 : model === 'r34' ? 0.85 : 1.05;
@@ -152,6 +154,16 @@ const voices = {
     exhaust: 1.01,
     flutter: 0.51,
   },
+  shelby: {
+    order: [1, 0.8, 0.87, 0.69, 1, 0.9, 0.81, 0.77],
+    // Cross-plane V8. Each bank has two successive beats and a long pause.
+    banks: [-1, 1, -1, -1, 1, -1, 1, 1],
+    pitch: 0.79, turbo: 0, rasp: 0.78, bank: 1.07, fire: 1.02, inlet: 1.12, exhaust: 0.89,
+  },
+  r35: {
+    order: [1, 0.95, 0.93, 0.8, 0.98, 0.9],
+    pitch: 1.31, turbo: 1.16, rasp: 1.24, bank: 0.55, fire: 1.23, flutter: 0.65, inlet: 1.13, exhaust: 0.83,
+  },
   s14: {
     order: [1, 0.76, 0.81, 0.69],
     pitch: 0.934,
@@ -256,6 +268,8 @@ const pipework = {
   hatch: [5.6, 8.7, 0.49, 0.88, 0.63],
   'i30-n-2021': [5.1, 8.1, 0.42, 0.97, 0.79],
   'elantra-n': [6.4, 9.1, 0.38, 0.81, 0.7],
+  shelby: [7.9, 12.8, 0.61, 0.76, 0.93],
+  r35: [3.2, 4.7, 0.45, 1.16, 0.31],
   s14: [6.7, 10.4, 0.55, 0.86, 0.15],
   mx5: [4.4, 6.4, 0.34, 1.18, 0.14],
   jimny: [4.9, 6.9, 0.28, 0.77, 0.16],
@@ -343,6 +357,7 @@ export class Powertrain {
     this.longHeader = model === 'wrx' ? new Float32Array(Math.round(rate * 0.00255)) : null;
     this.headerIndex = 0;
     this.headerBody = this.longHeader ? new Resonance(rate, 158, 0.0062) : null;
+    this.banks = profile.banks;
     this.bankGain = profile.bank;
     this.fireGain = profile.fire;
     this.flutterDepth = profile.flutter ?? 0;
@@ -718,7 +733,7 @@ export class Powertrain {
         spark = firing ? cylinder * (1 + this.random() * (0.11 + 0.105 * (1 - rev) + 0.185 * load * rev)) : 0.035;
         // Differential pressure at the two collectors excites lower
         // orders without detuning the fundamental of the engine.
-        bank = this.cylinder % 2 ? spark : -spark;
+        bank = this.banks ? this.banks[this.cylinder] * spark : this.cylinder % 2 ? spark : -spark;
         this.cylinder = (this.cylinder + 1) % this.order.length;
         this.air = spark;
         // Each cylinder contributes a different little packet of pressure
